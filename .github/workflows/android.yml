@@ -1,0 +1,46 @@
+name: MERAJX APK
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: bash gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
+      - name: Verify APKs
+        run: |
+          apk=app/build/outputs/apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk/debug/app-debug.apk"
+          for file in "$apk/debug/app-debug.apk" "$apk/release/app-release-unsigned.apk"; do
+            unzip -tq "$file"
+            for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+              unzip -Z1 "$file" "lib/$abi/libwg-go.so"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MERAJX-installable-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MERAJX-unsigned-release
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - run: bash gradlew lintDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checks
+          path: app/build/reports/
